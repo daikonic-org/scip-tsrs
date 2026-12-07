@@ -6,10 +6,27 @@ import tarfile
 import tempfile
 import unittest
 
-from release import check_registry_package, check_tag, extract_package
+from release import check_registry_package, check_tag, check_tsrs_resolution, extract_package
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_tsrs_direct_and_transitive_versions_must_agree(self):
+        version = "7.1.0-rc.1"
+        package = {
+            "dependencies": [
+                {"name": "tsrs_ast", "req": f"={version}"},
+                {"name": "tsrs_compiler", "req": f"={version}"},
+            ],
+        }
+        metadata = {"packages": [{"name": "tsrs_binder", "version": version}]}
+        check_tsrs_resolution(metadata, package)
+        metadata["packages"][0]["version"] = "0.24.0"
+        with self.assertRaisesRegex(SystemExit, "tsrs_binder resolved to 0.24.0"):
+            check_tsrs_resolution(metadata, package)
+        package["dependencies"][0]["req"] = version
+        with self.assertRaisesRegex(SystemExit, "same exact version"):
+            check_tsrs_resolution(metadata, package)
+
     def test_only_the_exact_version_tag_is_accepted(self):
         check_tag("v0.2.2-alpha.1", "0.2.2-alpha.1")
         for tag in ["main", "v0.2.1", "0.2.2-alpha.1", "v0.2.2"]:

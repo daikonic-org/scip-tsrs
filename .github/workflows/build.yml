@@ -2,8 +2,18 @@ name: Build and release
 
 on:
   pull_request:
+  schedule:
+    - cron: '41 14 * * *'
   workflow_dispatch:
     inputs:
+      update_tsrs:
+        description: Build and release the newest shared tsrs version from main
+        type: boolean
+        default: false
+      publish_release:
+        description: Publish the GitHub archives and crate for this version tag
+        type: boolean
+        default: false
       bootstrap:
         description: Use the one-time crates.io API token for the first publication
         type: boolean
@@ -20,10 +30,39 @@ permissions:
   contents: read
 
 env:
-  RUSTUP_TOOLCHAIN: '1.99.1'
+  RUSTUP_TOOLCHAIN: '1.100.1'
 
 jobs:
+  tsrs-update:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.update_tsrs)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    outputs:
+      candidate: ${{ steps.update.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Select the newest shared tsrs release
+        id: update
+        run: python3 scripts/update_tsrs.py
+      - name: Record the candidate patch
+        if: steps.update.outputs.candidate != ''
+        run: |
+          git diff -- Cargo.toml Cargo.lock > tsrs-update.patch
+      - if: steps.update.outputs.candidate != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tsrs-update-patch
+          path: tsrs-update.patch
+          if-no-files-found: error
+
   build:
+    needs: tsrs-update
+    if: >-
+      !cancelled() && (needs.tsrs-update.result == 'skipped' ||
+      (needs.tsrs-update.result == 'success' && needs.tsrs-update.outputs.candidate != ''))
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -43,6 +82,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: needs.tsrs-update.outputs.candidate != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tsrs-update-patch
+          path: ${{ runner.temp }}
+      - name: Apply the candidate patch
+        if: needs.tsrs-update.outputs.candidate != ''
+        run: git apply --allow-empty "$RUNNER_TEMP/tsrs-update.patch"
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt
       - run: |
           test "$(rustc -vV | sed -n 's/^host: //p')" = "$TARGET"
@@ -50,24 +97,69 @@ jobs:
       - run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - if: startsWith(github.ref, 'refs/tags/v')
         run: python3 scripts/release.py check-tag "$GITHUB_REF_NAME"
+      - if: needs.tsrs-update.outputs.candidate != ''
+        env:
+          VERSION: ${{ needs.tsrs-update.outputs.candidate }}
+        run: python3 scripts/release.py check-tag "v$VERSION"
       - name: Test the packaged crates.io source
         if: matrix.target == 'x86_64-unknown-linux-gnu'
-        run: python3 scripts/release.py verify-package --target "$TARGET"
+        run: |
+          package_args=(--target "$TARGET")
+          if [ -f "$RUNNER_TEMP/tsrs-update.patch" ]; then
+            package_args+=(--allow-dirty)
+          fi
+          python3 scripts/release.py verify-package "${package_args[@]}"
       - if: matrix.target != 'x86_64-unknown-linux-gnu'
         run: cargo test --locked --release --target "$TARGET"
-      - if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      - if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish_release)
         run: |
           cargo build --locked --release --target "$TARGET"
           python3 scripts/package.py --binary "target/$TARGET/release/scip-tsrs" --target "$TARGET" --tag "$GITHUB_REF_NAME"
-      - if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      - if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish_release)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scip-tsrs-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
 
+  promote-tsrs:
+    if: >-
+      github.repository == 'daikonic-org/scip-tsrs' &&
+      vars.CRATES_IO_PUBLISH_ENABLED == 'true' &&
+      needs.tsrs-update.outputs.candidate != ''
+    needs: [tsrs-update, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: promote-tsrs
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tsrs-update-patch
+          path: ${{ runner.temp }}
+      - name: Tag the tested candidate and dispatch the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.tsrs-update.outputs.candidate }}
+        run: |
+          git apply --allow-empty --index --include=Cargo.toml --include=Cargo.lock "$RUNNER_TEMP/tsrs-update.patch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "release: scip-tsrs $VERSION"
+          fi
+          tag="v$VERSION"
+          git tag -a "$tag" -m "SCIP-tsrs $VERSION"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
+          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f publish_release=true
+
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish_release)
     needs: build
     runs-on: ubuntu-24.04
     permissions:

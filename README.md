@@ -32,19 +32,15 @@ These additions were checked against 0.4.0 output on the benchmark package. Proj
 
 ## Install and use
 
-With Rust 1.99 or newer, install from [crates.io](https://crates.io/crates/scip-tsrs/0.2.2):
+Install the latest stable release from [crates.io](https://crates.io/crates/scip-tsrs):
 
 ```sh
-cargo install scip-tsrs --version 0.2.2 --locked
+cargo install scip-tsrs --locked
 ```
 
-Download a prebuilt archive from [GitHub Releases](https://github.com/daikonic-org/scip-tsrs/releases/tag/v0.2.2) to install without a Rust toolchain. Extract it and put `scip-tsrs` on your `PATH`. Releases include SHA-256 checksums. Supported binaries cover Apple silicon macOS, Linux ARM64, and Linux x86-64.
+Versions starting at `7.1.0-rc.1` match the bundled tsrs release and require Rust 1.100 or newer. For a published release candidate, pass its exact version with `--version`.
 
-To build the same release from its Git tag:
-
-```sh
-cargo install --git https://github.com/daikonic-org/scip-tsrs --tag v0.2.2 --locked
-```
+Download a prebuilt archive from [GitHub Releases](https://github.com/daikonic-org/scip-tsrs/releases) to install without a Rust toolchain. Extract it and put `scip-tsrs` on your `PATH`. Releases include SHA-256 checksums. Supported binaries cover Apple silicon macOS, Linux ARM64, and Linux x86-64.
 
 Run the indexer with a project directory or a path to its TypeScript config. Without a project argument, it uses the current directory.
 
