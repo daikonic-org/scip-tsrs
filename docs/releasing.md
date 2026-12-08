@@ -2,7 +2,7 @@
 
 The [Build and release workflow](../.github/workflows/build.yml) tests Apple silicon macOS, Linux ARM64, and Linux x86-64. A version tag must match `Cargo.toml`, including any prerelease suffix. GitHub binary archives and crates.io source publication both depend on the complete test matrix.
 
-The current release is [scip-tsrs 0.2.2](https://crates.io/crates/scip-tsrs/0.2.2), also available as [GitHub binaries](https://github.com/daikonic-org/scip-tsrs/releases/tag/v0.2.2). Install it with `cargo install scip-tsrs --version 0.2.2 --locked`. The first registry publication was `0.2.2-alpha.1`.
+See [crates.io](https://crates.io/crates/scip-tsrs/versions) and [GitHub Releases](https://github.com/daikonic-org/scip-tsrs/releases) for published versions. The first registry publication was `0.2.2-alpha.1`.
 
 ## Package verification
 
@@ -58,13 +58,19 @@ gh variable set CRATES_IO_PUBLISH_ENABLED --repo daikonic-org/scip-tsrs --body t
 
 The variable prevents automatic publication before the one-time setup is complete. Manual tag runs remain available for bootstrap and validation. Branches and pull requests do not publish crates. Concurrent publication jobs are serialized without cancelling an in-flight upload.
 
-## Future releases
+## Automatic compiler releases
 
-Update the version and changelog, refresh the workspace lockfile, and wait for CI before pushing the matching tag. With trusted publishing configured and `CRATES_IO_PUBLISH_ENABLED=true`, the tag run publishes both GitHub archives and the crate after all three platform jobs pass. Release numbers use plain SemVer, such as `0.2.2`; the README retains the alpha maturity disclaimer. Explicit prerelease versions remain supported. The workflow marks a GitHub release as a prerelease only when its version has a prerelease suffix.
+CI checks crates.io daily for the newest non-yanked stable release or release candidate shared by all direct tsrs crates. It updates the exact pins, lockfile, and SCIP-tsrs version together. Versions match upstream verbatim, so tsrs `7.1.0-rc.1` produces SCIP-tsrs `7.1.0-rc.1`. The README retains the project maturity disclaimer.
+
+The candidate runs through the regular three-platform test matrix. After it passes, CI advances `main` and creates the matching version tag in one push, then dispatches the tag's release workflow. The tag run builds the archives and publishes through the existing crates.io trusted publisher. Failed candidate builds leave the Cargo patch in the workflow artifacts for diagnosis.
+
+To check immediately, dispatch `build.yml` on `main` with `update_tsrs=true`. Promotion requires `CRATES_IO_PUBLISH_ENABLED=true`. If a release job fails after the tag was created, rerun the failed job. If dispatch failed after tagging, dispatch `build.yml` on that tag with `publish_release=true`.
 
 ## Compiler dependencies
 
-The current source pins eight direct tsrs dependencies to `=0.24.0`; `Cargo.lock` records checksums for all 24 required tsrs crates. The 0.2.2 documentation update adds `tsrs_ls` and its `tsrs_lsproto` and `tsrs_projectutil` dependencies. It calls a public documentation helper in-process and does not run an LSP server or change the checker version. The three added registry packages identify publication commit `383b683154ecfc0e17914b21363d0879411d23e9` in their VCS metadata.
+The [`7.1.0-rc.1` tsrs upgrade](https://github.com/oxc-project/tsrs/releases/tag/v7.1.0-rc.1) requires Rust 1.100. Package verification checks that every resolved tsrs crate uses the same version.
+
+The 0.2.2 release used tsrs 0.24.0. Its documentation update added `tsrs_ls` and its `tsrs_lsproto` and `tsrs_projectutil` dependencies for in-process documentation lookup. The three added registry packages identify publication commit `383b683154ecfc0e17914b21363d0879411d23e9` in their VCS metadata.
 
 The published `0.2.2-alpha.1` source had seven direct dependencies and 21 tsrs crates. Before switching that release from the original git dependency, all 494 packaged Rust, TypeScript, and JSON source files were checked against commit `86de03ae428a956686af29177b50f0fdf4aee059` and matched. Those registry packages identify the same publication commit above.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 7.1.0-rc.1
+
+- Upgrade the in-process compiler to tsrs 7.1.0-rc.1 and require Rust 1.100 for source builds.
+- Match SCIP-tsrs versions to upstream tsrs releases. Build and publish compatible updates through CI.
+
 ## 0.2.2
 
 - Resolve inherited JSDoc through tsrs's public documentation API, including generic and transitive base members, static members, and referenced external symbols. Preserve explicit local comments and existing tag rendering.

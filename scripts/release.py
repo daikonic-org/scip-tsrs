@@ -39,6 +39,26 @@ def check_registry_package(package):
             raise SystemExit(f"Dependency {dependency['name']} is not from crates.io")
 
 
+def tsrs_pins(package):
+    pins = {
+        dep["name"]: dep["req"]
+        for dep in package["dependencies"]
+        if dep["name"].startswith("tsrs_")
+    }
+    requirements = set(pins.values())
+    if len(requirements) != 1 or not next(iter(requirements)).startswith("="):
+        raise SystemExit("All direct tsrs dependencies must be pinned to the same exact version")
+    return pins
+
+
+def check_tsrs_resolution(metadata, package):
+    expected = next(iter(tsrs_pins(package).values()))[1:]
+    for dependency in metadata["packages"]:
+        name, version = dependency["name"], dependency["version"]
+        if name.startswith("tsrs_") and version != expected:
+            raise SystemExit(f"{name} resolved to {version}, expected {expected}")
+
+
 def extract_package(archive, directory, name):
     with tarfile.open(archive, "r:gz") as tar:
         members = tar.getmembers()
@@ -64,10 +84,14 @@ def extract_package(archive, directory, name):
     return directory / name
 
 
-def verify_package(target):
-    metadata, package = cargo_metadata(target)
+def verify_package(target, *, allow_dirty=False):
+    metadata, package = cargo_metadata(target, dependencies=True)
     check_registry_package(package)
-    subprocess.run(["cargo", "package", "--locked", "--no-verify"], cwd=ROOT, check=True)
+    check_tsrs_resolution(metadata, package)
+    command = ["cargo", "package", "--locked", "--no-verify"]
+    if allow_dirty:
+        command.append("--allow-dirty")
+    subprocess.run(command, cwd=ROOT, check=True)
     name = f"{package['name']}-{package['version']}"
     target_directory = Path(metadata["target_directory"])
     archive = target_directory / "package" / f"{name}.crate"
@@ -92,9 +116,10 @@ def main():
     tag.add_argument("tag")
     package = commands.add_parser("verify-package")
     package.add_argument("--target", required=True)
+    package.add_argument("--allow-dirty", action="store_true", help="test an uncommitted candidate")
     args = parser.parse_args()
     if args.command == "verify-package":
-        verify_package(args.target)
+        verify_package(args.target, allow_dirty=args.allow_dirty)
     else:
         _, package = cargo_metadata()
         if args.command == "check-tag":

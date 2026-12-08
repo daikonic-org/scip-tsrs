@@ -2,12 +2,12 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use tsrs_ast::SourceFile;
 use tsrs_compiler::{
     Program, ProgramOptions, ProgramRegions, new_cached_fs_compiler_host, new_program,
 };
-use tsrs_core::{P, resolve_project_reference_path, tspath};
+use tsrs_core::{Context, P, resolve_project_reference_path, tspath};
 use tsrs_tsoptions::{
     ParseConfigHost, ParsedCommandLine, get_parsed_command_line_of_config_file,
     parse_config_file_text_to_json, parse_json_config_file_content,
@@ -151,7 +151,12 @@ impl Project {
         options.checker_regions = true;
         options.checker_diagnostic_regions = true;
         options.regions = Some(Arc::new(ProgramRegions::default()));
-        let program = new_program(options);
+        let program = new_program(&Context::background(), options).map_err(|error| {
+            anyhow!(
+                "failed to load tsrs program from {}: {error}",
+                config.display()
+            )
+        })?;
         let files: Vec<_> = program
             .source_files()
             .iter()
