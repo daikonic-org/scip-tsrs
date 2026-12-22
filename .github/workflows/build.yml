@@ -14,6 +14,10 @@ on:
         description: Publish the GitHub archives and crate for this version tag
         type: boolean
         default: false
+      publish_crate_tag:
+        description: Recover crates.io publication from an existing version tag
+        type: string
+        default: ''
       bootstrap:
         description: Use the one-time crates.io API token for the first publication
         type: boolean
@@ -31,10 +35,11 @@ permissions:
 
 env:
   RUSTUP_TOOLCHAIN: '1.100.1'
+  CRATE_RECOVERY_TAG: ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.publish_crate_tag || '' }}
 
 jobs:
   tsrs-update:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.update_tsrs)
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (inputs.update_tsrs && inputs.publish_crate_tag == ''))
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     outputs:
@@ -82,6 +87,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.CRATE_RECOVERY_TAG != '' && format('refs/tags/{0}', env.CRATE_RECOVERY_TAG) || '' }}
       - if: needs.tsrs-update.outputs.candidate != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -95,8 +101,8 @@ jobs:
           test "$(rustc -vV | sed -n 's/^host: //p')" = "$TARGET"
       - run: cargo fmt --check
       - run: python3 -m unittest discover -s scripts -p 'test_*.py'
-      - if: startsWith(github.ref, 'refs/tags/v')
-        run: python3 scripts/release.py check-tag "$GITHUB_REF_NAME"
+      - if: startsWith(github.ref, 'refs/tags/v') || env.CRATE_RECOVERY_TAG != ''
+        run: python3 scripts/release.py check-tag "${CRATE_RECOVERY_TAG:-$GITHUB_REF_NAME}"
       - if: needs.tsrs-update.outputs.candidate != ''
         env:
           VERSION: ${{ needs.tsrs-update.outputs.candidate }}
@@ -159,7 +165,10 @@ jobs:
           gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f publish_release=true
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish_release)
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      (github.event_name == 'push' || inputs.publish_release)
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -184,7 +193,13 @@ jobs:
             "${release_args[@]}" ./*.tar.gz ./*.sha256
 
   publish-crate:
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'workflow_dispatch' || vars.CRATES_IO_PUBLISH_ENABLED == 'true')
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      ((startsWith(github.ref, 'refs/tags/v') &&
+        (github.event_name == 'workflow_dispatch' || vars.CRATES_IO_PUBLISH_ENABLED == 'true')) ||
+       (github.repository == 'daikonic-org/scip-tsrs' && github.event_name == 'workflow_dispatch' &&
+        github.ref_type == 'branch' && startsWith(inputs.publish_crate_tag, 'v') &&
+        vars.CRATES_IO_PUBLISH_ENABLED == 'true' && !inputs.bootstrap))
     needs: build
     runs-on: ubuntu-22.04
     timeout-minutes: 10
@@ -199,8 +214,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.CRATE_RECOVERY_TAG != '' && format('refs/tags/{0}', env.CRATE_RECOVERY_TAG) || '' }}
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - run: python3 scripts/release.py check-tag "$GITHUB_REF_NAME"
+      - run: python3 scripts/release.py check-tag "${CRATE_RECOVERY_TAG:-$GITHUB_REF_NAME}"
       - name: Check bootstrap credential
         if: inputs.bootstrap
         env:
