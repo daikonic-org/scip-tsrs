@@ -66,6 +66,8 @@ The candidate runs through the regular three-platform test matrix. After it pass
 
 To check immediately, dispatch `build.yml` on `main` with `update_tsrs=true`. Promotion requires `CRATES_IO_PUBLISH_ENABLED=true`. If a release job fails after the tag was created, rerun the failed job. If dispatch failed after tagging, dispatch `build.yml` on that tag with `publish_release=true`.
 
+If an existing tag predates a publishing fix, dispatch the repaired workflow with `publish_crate_tag` set to the original tag. The test matrix and publish job check out that tag and verify its package version. Allow only the branch running the repair in the `crates-io` environment for the duration of the recovery, then remove its branch policy.
+
 ## Compiler dependencies
 
 The [`7.1.0-rc.1` tsrs upgrade](https://github.com/oxc-project/tsrs/releases/tag/v7.1.0-rc.1) requires Rust 1.100. Package verification checks that every resolved tsrs crate uses the same version.
